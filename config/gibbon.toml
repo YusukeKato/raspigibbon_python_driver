@@ -1,0 +1,3 @@
+# Gibbon USB bridge (override with the board's /dev/serial/by-id/... path).
+port = "/dev/ttyUSB0"
+timeout_s = 0.25
