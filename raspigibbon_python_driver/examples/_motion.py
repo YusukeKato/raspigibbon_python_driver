@@ -32,20 +32,29 @@ def hold_current_pose(arm):
         yield hold.copy()
 
 
-def move_and_wait(arm, targets, expected):
+def move_and_wait(arm, targets, expected, *, grip_shortfall_deg=2.0):
     """Confirm the whole pose before sending the next movement."""
     current = arm.read_joint_states()
     distance = max(abs(math.degrees(angle - current[name])) for name, angle in targets.items())
     duration = max(1.0, distance / 15.0)
     arm.move_joints(targets, duration_s=duration)
     expected.update(targets)
-    deadline = time.monotonic() + duration + 2.0
+    end_of_move = time.monotonic() + duration
+    deadline = end_of_move + 2.0
     while True:
         measured = arm.read_joint_states()
         errors = {name: math.degrees(measured[name] - goal) for name, goal in expected.items()}
-        if all(abs(error) <= 2.0 for error in errors.values()):
+        missed = {name: error for name, error in errors.items() if not abs(error) <= 2.0}
+        if not missed:
             return
-        if time.monotonic() >= deadline:
-            name = max(errors, key=lambda key: abs(errors[key]))
-            raise RaspiGibbonError(f"{name}: missed target by {errors[name]:+.1f} degrees")
+        now = time.monotonic()
+        # A held object can stop the fingers just short of their closing target.
+        # Allow this only after the commanded move has had time to finish.
+        if now >= end_of_move and -grip_shortfall_deg <= missed.get("joint5", 0) < -2.0:
+            del missed["joint5"]
+            if not missed:
+                return
+        if now >= deadline:
+            name = max(missed, key=lambda key: abs(missed[key]))
+            raise RaspiGibbonError(f"{name}: missed target by {missed[name]:+.1f} degrees")
         time.sleep(0.1)

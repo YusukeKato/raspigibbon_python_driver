@@ -1,4 +1,4 @@
-"""Move a 40 mm table tennis ball between two points on the base's floor plane."""
+"""Move a small object between two points on the base's floor plane."""
 
 import argparse
 import math
@@ -7,29 +7,36 @@ from .. import GibbonConfig, RaspiGibbon
 from ..hal.mock import MockBackend
 from ._motion import bounded_angle, hold_current_pose, move_and_wait
 
-CARRY_DEG = (-32.7, -60.7, -56.6)
-BALL_GRIP_DEG = -26
+REACH_MM = 100.0  # Horizontal distance from the base rotation axis to the grasp center.
+DEFAULT_GRIP_DEG = -16
+GRIP_SHORTFALL_DEG = 4.0  # The small box stopped the fingers 2.3 degrees short.
 DEFAULT_LOWER_MM = 35.0  # A 30 mm drop left about 10 mm of clearance on the test arm.
 
 
-def floor_pose_deg(lower_mm):
-    """Lower the original grasp vertically while keeping its reach and pitch."""
-    if not math.isfinite(lower_mm) or lower_mm < 0:
-        raise ValueError("lowering distance must be a finite, nonnegative number")
+def _pose_at_height_deg(height_mm):
+    """Return arm angles at the sample's reach and height above the model floor."""
     # Solve for the wrist in the rear-facing plane. Both arm links are 80.55 mm.
     pitch = math.radians(150)
-    wrist_reach = 160 - 72.2 * math.sin(pitch)
-    wrist_height = 20 - lower_mm - 59.55 - 72.2 * math.cos(pitch)  # Relative to shoulder.
+    wrist_reach = REACH_MM - 72.2 * math.sin(pitch)
+    wrist_height = height_mm - 59.55 - 72.2 * math.cos(pitch)  # Relative to shoulder.
     half_span = math.hypot(wrist_reach, wrist_height) / (2 * 80.55)
     if half_span > 1:
-        raise ValueError("lowering distance exceeds arm reach")
+        raise ValueError("requested height exceeds arm reach")
     elbow = 2 * math.acos(half_span)
     shoulder = math.atan2(wrist_reach, wrist_height) - elbow / 2
     wrist = pitch - shoulder - elbow
     return tuple(round(-math.degrees(a), 1) for a in (shoulder, elbow, wrist))
 
 
+def floor_pose_deg(lower_mm):
+    """Lower the original grasp vertically while keeping its reach and pitch."""
+    if not math.isfinite(lower_mm) or lower_mm < 0:
+        raise ValueError("lowering distance must be a finite, nonnegative number")
+    return _pose_at_height_deg(20 - lower_mm)
+
+
 FLOOR_DEG = floor_pose_deg(DEFAULT_LOWER_MM)
+CARRY_DEG = _pose_at_height_deg(60)
 
 
 def arm_pose(angles_deg):
@@ -38,7 +45,7 @@ def arm_pose(angles_deg):
 
 
 def run(arm, *, pick_deg=FLOOR_DEG, carry_deg=CARRY_DEG, place_deg=None,
-        open_deg=-45, grip_deg=BALL_GRIP_DEG, turn_deg=90):
+        open_deg=-45, grip_deg=DEFAULT_GRIP_DEG, turn_deg=90):
     pick = arm_pose(pick_deg)
     carry = arm_pose(carry_deg)
     place = pick if place_deg is None else arm_pose(place_deg)
@@ -75,9 +82,12 @@ def run(arm, *, pick_deg=FLOOR_DEG, carry_deg=CARRY_DEG, place_deg=None,
                 raise ValueError(f"{label}: {name} target outside configured range")
 
     with hold_current_pose(arm) as expected:
+        holding = False
         for label, targets in steps:
+            if "joint5" in targets:
+                holding = targets == grip
             print(label, flush=True)
-            move_and_wait(arm, targets, expected)
+            move_and_wait(arm, targets, expected, grip_shortfall_deg=GRIP_SHORTFALL_DEG if holding else 2.0)
 
 
 def main(argv=None) -> int:
@@ -94,7 +104,8 @@ def main(argv=None) -> int:
     place.add_argument("--place-deg", **axes, help="arm angles at placement (default: pickup pose)")
     place.add_argument("--place-lower-mm", type=float, help="separate lowering distance for placement")
     parser.add_argument("--open-deg", type=float, default=-45, help="gripper angle when open")
-    parser.add_argument("--grip-deg", type=float, default=BALL_GRIP_DEG, help="gripper angle around the ball")
+    parser.add_argument("--grip-deg", type=float, default=DEFAULT_GRIP_DEG,
+                        help="gripper angle while holding the object (default: %(default)s degrees)")
     parser.add_argument("--turn-deg", type=int, choices=(90, -90), default=90)
     args = parser.parse_args(argv)
     try:
