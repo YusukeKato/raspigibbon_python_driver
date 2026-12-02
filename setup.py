@@ -4,7 +4,7 @@ name = "raspigibbon_python_driver"
 
 setup(
     name=name,
-    version="0.1.0",
+    version="0.1.1",
     maintainer="YusukeKato",
     maintainer_email="yusukekato.contact@gmail.com",
     license="MIT",
