@@ -24,7 +24,7 @@ def test_sweep_from_nonzero_pose():
         assert targets[2:] == [
             {name: math.radians(angle)}
             for name in names
-            for angle in ((-45, 0) if name == "joint5" else (45, -45, 0))
+            for angle in ((-30, 0) if name == "joint5" else (30, -30, 0))
         ]
         assert arm.read_joint_states() == dict.fromkeys(names, 0.0)
         assert all(reg[TORQUE] == 0 for reg in bus.registers.values())

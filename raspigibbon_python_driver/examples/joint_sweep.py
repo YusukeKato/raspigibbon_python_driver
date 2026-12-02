@@ -16,7 +16,7 @@ def run(arm: RaspiGibbon) -> None:
         move_and_wait(arm, home, expected)
         for name, joint in joints.items():
             # For the gripper, zero is the closed end of the sample motion.
-            waypoints = (-45, 0) if name == "joint5" else (45, -45, 0)
+            waypoints = (-30, 0) if name == "joint5" else (30, -30, 0)
             for degrees in waypoints:
                 angle = bounded_angle(joint, math.radians(degrees))
                 if angle == expected[name]:
